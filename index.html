@@ -206,6 +206,16 @@ details.more summary{margin-top:12px;cursor:pointer;font-weight:500;min-height:3
       <a id="ghNew" href="#" target="_blank" rel="noopener">اعمل مفتاح جديد من GitHub</a></p>
     </div>
     <div class="card">
+      <h2>صفحة الأسعار للمحل</h2>
+      <p class="hint">صفحة استعلام بس: بتقرأ الباركود وبتطلّع الاسم والسعر، وما فيها أي تعديل. بتتحدث لحالها كل ما تضيف غرض أو تغير سعر.</p>
+      <p id="pubState" class="hint"></p>
+      <div class="row" style="margin-top:10px">
+        <button class="ghost" id="pubCopy">نسخ رابط صفحة الأسعار</button>
+        <button class="ghost" id="pubNow">نشر الأسعار هلق</button>
+      </div>
+      <p class="hint"><a href="price.html" target="_blank" rel="noopener">فتح صفحة الأسعار</a></p>
+    </div>
+    <div class="card">
       <h2>نسخة احتياطية</h2>
       <p class="hint">انسخ كل البيانات كنص واحفظه عندك (مثلاً برسالة لنفسك). لترجعها، الصقه هون واضغط استرجاع.</p>
       <div class="row" style="margin-top:10px"><button class="ghost" id="bkCopy">نسخ البيانات</button></div>
@@ -345,7 +355,7 @@ async function sync(){
       }
       ops.forEach(o=>apply(data,o));
       S.items=data.items;S.events=data.events;S.settings=data.settings;
-      ghOk=true;lastSync=Date.now();persist();render();break;
+      ghOk=true;lastSync=Date.now();persist();render();setTimeout(publish,0);break;
     }
   }catch(e){ghOk=e===401||e===403?'auth':e===404?'repo':'net'}
   busy=false;status();
@@ -362,6 +372,39 @@ function status(){
   else if(ghOk){t='محفوظ ومتزامن ✓'+(lastSync?' · '+tm(lastSync):'');c='gh-ok'}
   else t='عم يتصل…';
   setStatus(t);if(el){el.textContent=t;el.className='hint '+c}
+}
+/* ---------- public price list ---------- */
+const PUB=`https://api.github.com/repos/${CFG.owner}/shop-ledger/contents/prices.json`;
+let pubState=null,pubBusy=false,lastPub='';
+try{lastPub=localStorage.getItem(LK+'-pub')||''}catch(e){}
+const priceList=()=>items().map(i=>({n:String(i.name),p:+i.price||0,b:String(i.barcode||'')}));
+function pubStatus(){
+  const el=$('#pubState');if(!el)return;
+  const m={ok:['قائمة الأسعار منشورة ✓','gh-ok'],auth:['ما قدرت انشر الأسعار: المفتاح لازم يكون إله صلاحية Contents: Read and write على مستودع shop-ledger كمان.','gh-bad'],net:['ما قدرت انشر الأسعار هلق، رح جرب مرة ثانية.','gh-bad']};
+  const [t,c]=m[pubState]||[tok?'':'اربط GitHub أول.',''];el.textContent=t;el.className='hint '+c;
+}
+async function publish(force){
+  if(!tok||pubBusy)return;
+  const key=JSON.stringify({cur:S.settings.cur,items:priceList()});
+  if(force!==true&&key===lastPub){pubState=pubState||'ok';return pubStatus()}
+  pubBusy=true;
+  try{
+    for(let i=0;i<3;i++){
+      const g=await fetch(PUB+'?_='+Date.now(),{headers:hdr(),cache:'no-store'});
+      let sha=null;
+      if(g.ok){const j=await g.json();sha=j.sha;let c={};try{c=JSON.parse(b64d(j.content||''))}catch(e){}
+        if(JSON.stringify({cur:c.cur,items:c.items})===key){lastPub=key;pubState='ok';break}}
+      else if(g.status!==404)throw g.status;
+      const body={message:'تحديث قائمة الأسعار',branch:'main',content:b64e(JSON.stringify({updated:Date.now(),cur:S.settings.cur,items:priceList()}))};
+      if(sha)body.sha=sha;
+      const r=await fetch(PUB,{method:'PUT',headers:hdr(),body:JSON.stringify(body)});
+      if(r.status===409||r.status===422){await new Promise(z=>setTimeout(z,500+Math.random()*500));continue}
+      if(!r.ok)throw r.status;
+      lastPub=key;pubState='ok';break;
+    }
+    try{localStorage.setItem(LK+'-pub',lastPub)}catch(e){}
+  }catch(e){pubState=(e===401||e===403||e===404)?'auth':'net'}
+  pubBusy=false;pubStatus();
 }
 function init(){
   render();status();sync();
@@ -666,6 +709,9 @@ $('#ghSave').addEventListener('click',async()=>{
   $('#ghTok').value='';toast('انربط ✓');sync();
 });
 $('#ghSync').addEventListener('click',()=>{sync();toast('عم يزامن…')});
+$('#pubNow').addEventListener('click',async()=>{if(!tok)return toast('اربط GitHub أول',1);toast('عم ينشر…');await publish(true);toast(pubState==='ok'?'انتشرت الأسعار ✓':'ما انتشرت، شوف الملاحظة',pubState!=='ok')});
+$('#pubCopy').addEventListener('click',()=>copy(new URL('price.html',location.href).href,'انتسخ الرابط، ابعته للمحل'));
+
 $('#ghOut').addEventListener('click',async()=>{
   if(!tok)return;
   if(!await ask('فصل هالجهاز؟','<p>المفتاح بينمسح من هالجهاز بس. البيانات بتضل على GitHub.</p>'+(ops.length?`<p><b>انتبه:</b> في ${ops.length} تعديل لسا ما انرفع.</p>`:''),'فصل'))return;

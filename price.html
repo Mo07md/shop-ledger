@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>استعلام عن سعر</title>
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="price.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#111,#f1eee9);--mute:light-dark(#5d5853,#a8a29b);--pan:light-dark(#fff,#211e1b);--line:light-dark(#d3cec6,#38332e);--acc:#c8371e;--acc2:light-dark(#c8371e,#ff6a4d)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip;min-height:100dvh;display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px;width:100%}
+header{background:var(--ink);color:var(--bg);padding:calc(14px + env(safe-area-inset-top)) 0 14px}
+header h1{margin:0;font-size:20px}
+header small{opacity:.7;font-size:13px}
+main{flex:1;padding:18px 0 32px}
+#res{background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:22px 18px;text-align:center;margin-bottom:16px;min-height:190px;display:flex;flex-direction:column;justify-content:center;gap:4px}
+#res .nm{font-size:clamp(22px,6vw,30px);font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+#res .pr{font-size:clamp(46px,15vw,76px);font-weight:700;line-height:1.05;color:var(--acc2)}
+#res .bc{font-size:13px;color:var(--mute)}
+#res .idle{color:var(--mute);font-size:18px}
+#res.miss .nm{color:var(--acc2)}
+#res.hit{animation:pop .35s}
+@keyframes pop{from{transform:scale(.97);opacity:.4}}
+#go{width:100%;min-height:76px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-size:22px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:12px;cursor:pointer}
+#go svg{width:32px;height:32px}
+input{width:100%;font-size:17px;min-height:50px;padding:8px 14px;border:1.5px solid var(--line);border-radius:10px;background:var(--pan);margin-top:16px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+ul{list-style:none;margin:10px 0 0;padding:0;background:var(--pan);border-radius:10px;border:1px solid var(--line)}
+ul:empty{display:none}
+li{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+li b{white-space:nowrap}
+.note{font-size:13px;color:var(--mute);text-align:center;margin-top:14px}
+.bad{color:var(--acc2)}
+#scan{padding:0;border:0;background:#000;color:#fff;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0}
+#scan::backdrop{background:#000}
+#scan video{width:100%;height:100%;object-fit:cover;display:block}
+#scan .frame{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+#scan .frame div{width:min(82vw,420px);height:min(40vw,200px);border:3px solid #fff;border-radius:12px;box-shadow:0 0 0 100vmax #0007;position:relative}
+#scan .frame div::after{content:"";position:absolute;inset-inline:8px;top:50%;height:2px;background:var(--acc)}
+#scan .top{position:absolute;top:0;inset-inline:0;padding:calc(14px + env(safe-area-inset-top)) 16px 14px;text-align:center;font-weight:500}
+#scan .bot{position:absolute;bottom:0;inset-inline:0;display:flex;justify-content:center;padding:16px 16px calc(20px + env(safe-area-inset-bottom))}
+#scan .bot button{background:#fff;color:#111;min-width:140px;min-height:50px;border:0;border-radius:10px;font-weight:500}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>استعلام عن سعر</h1><small id="upd">عم يحمّل الأسعار…</small></div></header>
+<main class="wrap">
+  <div id="res"><div class="idle">اضغط الزر وقرّب الباركود من الكاميرا</div></div>
+  <button id="go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>امسح الباركود</button>
+  <input id="q" type="search" placeholder="أو دوّر بالاسم" autocomplete="off">
+  <ul id="list"></ul>
+  <p class="note" id="note"></p>
+</main>
+<dialog id="scan">
+  <video id="vid" playsinline muted autoplay></video>
+  <div class="frame"><div></div></div>
+  <div class="top">وجّه الكاميرا على الباركود</div>
+  <div class="bot"><button type="button" id="scX">إلغاء</button></div>
+</dialog>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LK='shop-prices-v1';
+let P={cur:'ل.',items:[],updated:0};
+try{const c=JSON.parse(localStorage.getItem(LK)||'null');if(c&&Array.isArray(c.items))P=c}catch(e){}
+const fmt=n=>Math.round(+n||0).toLocaleString('en-US')+' '+(P.cur||'');
+
+async function load(){
+  let d=null;
+  try{
+    const r=await fetch('https://api.github.com/repos/Mo07md/shop-ledger/contents/prices.json?_='+Date.now(),{headers:{Accept:'application/vnd.github.raw+json'},cache:'no-store'});
+    if(r.ok)d=await r.json();
+  }catch(e){}
+  if(!d){try{const r=await fetch('prices.json?_='+Date.now(),{cache:'no-store'});if(r.ok)d=await r.json()}catch(e){}}
+  if(d&&Array.isArray(d.items)){P=d;try{localStorage.setItem(LK,JSON.stringify(P))}catch(e){}$('#note').textContent='';$('#note').className='note'}
+  else if(!P.items.length){$('#note').textContent='ما قدرت حمّل الأسعار. تأكد من الإنترنت.';$('#note').className='note bad'}
+  else{$('#note').textContent='ما في إنترنت، عم استخدم آخر أسعار محفوظة.';$('#note').className='note bad'}
+  $('#upd').textContent=P.items.length?`${P.items.length} غرض`+(P.updated?` · آخر تحديث ${new Date(P.updated).toLocaleString('ar',{day:'numeric',month:'long',hour:'numeric',minute:'2-digit'})}`:''):'ما في أسعار لسا';
+  search();
+}
+function show(it,code){
+  const r=$('#res');r.className='';void r.offsetWidth;
+  if(it){r.className='hit';r.innerHTML=`<div class="nm">${esc(it.n)}</div><div class="pr">${esc(fmt(it.p))}</div>${it.b?`<div class="bc">${esc(it.b)}</div>`:''}`}
+  else{r.className='miss hit';r.innerHTML=`<div class="nm">هالغرض مش مسجل</div><div class="bc">${esc(code)}</div>`}
+}
+function search(){
+  const q=$('#q').value.trim().toLowerCase();
+  const l=q?P.items.filter(i=>String(i.n).toLowerCase().includes(q)||String(i.b).includes(q)).slice(0,30):[];
+  $('#list').innerHTML=l.map(i=>`<li><span>${esc(i.n)}</span><b>${esc(fmt(i.p))}</b></li>`).join('')||(q?'<li><span>ما في نتيجة</span></li>':'');
+}
+$('#q').addEventListener('input',search);
+
+/* barcode */
+let zx=null,stream=null,scanning=false;
+function loadZX(){return zx||(zx=new Promise((ok,no)=>{if(window.ZXing)return ok(window.ZXing);const s=document.createElement('script');s.src='zxing.min.js';s.onload=()=>ok(window.ZXing);s.onerror=()=>{zx=null;no()};document.head.append(s)}))}
+async function open(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#note').textContent='هالمتصفح ما بيدعم الكاميرا';$('#note').className='note bad';return}
+  $('#scan').showModal();
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}})}
+  catch(e){$('#scan').close();$('#note').textContent='ما قدرت افتح الكاميرا. اسمح للمتصفح يستخدمها.';$('#note').className='note bad';return}
+  if(!$('#scan').open)return stop();
+  const v=$('#vid');v.srcObject=stream;try{await v.play()}catch(e){}
+  scanning=true;loop();
+}
+async function loop(){
+  const v=$('#vid'),c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+  let det=null,Z=null,rd=null;
+  if('BarcodeDetector' in window){try{const f=await BarcodeDetector.getSupportedFormats();if(f&&f.length)det=new BarcodeDetector({formats:f})}catch(e){}}
+  if(!det){try{Z=await loadZX();rd=new Z.MultiFormatReader();const h=new Map();h.set(Z.DecodeHintType.TRY_HARDER,true);rd.setHints(h)}catch(e){stop();return}}
+  while(scanning){
+    if(v.readyState>=2&&v.videoWidth){
+      let code=null;
+      if(det){try{const r=await det.detect(v);if(r&&r[0])code=r[0].rawValue}catch(e){}}
+      else{
+        const w=v.videoWidth,h=v.videoHeight,k=Math.min(1,960/w),ch=Math.round(h*.5);
+        c.width=Math.round(w*k);c.height=Math.round(ch*k);
+        x.drawImage(v,0,Math.round(h*.25),w,ch,0,0,c.width,c.height);
+        try{code=rd.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText()}catch(e){}
+      }
+      if(code&&scanning){
+        stop();try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}
+        code=String(code).trim();show(P.items.find(i=>String(i.b)===code),code);return;
+      }
+    }
+    await new Promise(z=>setTimeout(z,det?120:180));
+  }
+}
+function stop(){scanning=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('#vid').srcObject=null;if($('#scan').open)$('#scan').close()}
+$('#scan').addEventListener('close',()=>{if(scanning||stream)stop()});
+$('#scX').addEventListener('click',stop);
+$('#go').addEventListener('click',open);
+
+load();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')load()});
+setInterval(()=>{if(document.visibilityState==='visible')load()},300000);
+}
+</script>
+</body>
+</html>
