@@ -16,16 +16,19 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip;min-height:100dvh;display:flex;flex-direction:column}
 button,input{font:inherit;color:inherit}
-.wrap{max-width:640px;margin:0 auto;padding:0 16px;width:100%}
+.wrap{max-width:980px;margin:0 auto;padding:0 16px;width:100%}
 header{background:var(--ink);color:var(--bg);padding:calc(14px + env(safe-area-inset-top)) 0 14px}
 header h1{margin:0;font-size:20px}
 header small{opacity:.7;font-size:13px}
 main{flex:1;padding:18px 0 32px}
-#res{background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:22px 18px;text-align:center;margin-bottom:16px;min-height:190px;display:flex;flex-direction:column;justify-content:center;gap:4px}
-#res .nm{font-size:clamp(22px,6vw,30px);font-weight:700;line-height:1.2;overflow-wrap:anywhere}
-#res .pr{font-size:clamp(46px,15vw,76px);font-weight:700;line-height:1.05;color:var(--acc2)}
-#res .bc{font-size:13px;color:var(--mute)}
-#res .idle{color:var(--mute);font-size:18px}
+#res{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:24px 18px;text-align:center;margin-bottom:16px;min-height:max(260px,48vh);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px}
+#res .nm{font-size:clamp(28px,7vw,56px);font-weight:700;line-height:1.15;overflow-wrap:anywhere}
+#res .pr{font-size:clamp(64px,19vw,150px);font-weight:700;line-height:1;color:var(--acc2);display:flex;align-items:baseline;justify-content:center;gap:.18em;flex-wrap:wrap}
+#res .pr small{font-size:.38em;color:inherit}
+#res .old{font-size:clamp(22px,5.5vw,40px);font-weight:500;line-height:1.2}
+#res .old span{color:var(--mute);font-weight:400;font-size:.7em}
+#res .bc{font-size:14px;color:var(--mute);margin-top:6px}
+#res .idle{color:var(--mute);font-size:clamp(18px,3vw,24px)}
 #res.miss .nm{color:var(--acc2)}
 #res.hit{animation:pop .35s}
 @keyframes pop{from{transform:scale(.97);opacity:.4}}
@@ -59,7 +62,7 @@ li b{white-space:nowrap}
 <main class="wrap">
   <div id="res"><div class="idle">اضغط الزر وقرّب الباركود من الكاميرا</div></div>
   <button id="go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>امسح الباركود</button>
-  <input id="q" type="search" placeholder="أو دوّر بالاسم" autocomplete="off">
+  <input id="q" type="search" placeholder="امسح بالقارئ هون، أو دوّر بالاسم" autofocus autocomplete="off">
   <ul id="list"></ul>
   <p class="note" id="note"></p>
 </main>
@@ -76,7 +79,9 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const LK='shop-prices-v1';
 let P={cur:'ل.',items:[],updated:0};
 try{const c=JSON.parse(localStorage.getItem(LK)||'null');if(c&&Array.isArray(c.items))P=c}catch(e){}
-const fmt=n=>Math.round(+n||0).toLocaleString('en-US')+' '+(P.cur||'');
+const CUR='ل.س';
+const nf=n=>(Math.round((+n||0)*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
+const fmt=n=>nf(n)+' '+CUR;
 
 async function load(){
   let d=null;
@@ -93,15 +98,32 @@ async function load(){
 }
 function show(it,code){
   const r=$('#res');r.className='';void r.offsetWidth;
-  if(it){r.className='hit';r.innerHTML=`<div class="nm">${esc(it.n)}</div><div class="pr">${esc(fmt(it.p))}</div>${it.b?`<div class="bc">${esc(it.b)}</div>`:''}`}
+  if(it){r.className='hit';r.innerHTML=`<div class="nm">${esc(it.n)}</div><div class="pr">${esc(nf(it.p))}<small>${CUR}</small></div><div class="old"><span>بالقديم:</span> ${esc(fmt((+it.p||0)*100))}</div>${it.b?`<div class="bc">${esc(it.b)}</div>`:''}`}
   else{r.className='miss hit';r.innerHTML=`<div class="nm">هالغرض مش مسجل</div><div class="bc">${esc(code)}</div>`}
+}
+function lookup(v){
+  const code=String(v||'').trim();if(!code)return;
+  let it=P.items.find(i=>String(i.b)===code);
+  if(!it&&!/^\d+$/.test(code)){const l=P.items.filter(i=>String(i.n).toLowerCase().includes(code.toLowerCase()));if(l.length===1)it=l[0];else return}
+  show(it,code);
+  const q=$('#q');q.value='';search();
 }
 function search(){
   const q=$('#q').value.trim().toLowerCase();
-  const l=q?P.items.filter(i=>String(i.n).toLowerCase().includes(q)||String(i.b).includes(q)).slice(0,30):[];
-  $('#list').innerHTML=l.map(i=>`<li><span>${esc(i.n)}</span><b>${esc(fmt(i.p))}</b></li>`).join('')||(q?'<li><span>ما في نتيجة</span></li>':'');
+  const l=q?P.items.map((i,k)=>({...i,k})).filter(i=>String(i.n).toLowerCase().includes(q)||String(i.b).includes(q)).slice(0,30):[];
+  $('#list').innerHTML=l.map(i=>`<li data-i="${i.k}" style="cursor:pointer"><span>${esc(i.n)}</span><b>${esc(fmt(i.p))}</b></li>`).join('')||(q?'<li><span>ما في نتيجة</span></li>':'');
 }
 $('#q').addEventListener('input',search);
+/* قارئ الباركود (USB): بيكتب الرقم وبيضغط Enter */
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();lookup(e.target.value)}});
+let buf='',bufT=0;
+document.addEventListener('keydown',e=>{
+  if(e.target===$('#q')||$('#scan').open||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='Enter'){if(buf.length>=3){e.preventDefault();lookup(buf)}buf='';return}
+  if(e.key.length===1){const t=Date.now();if(t-bufT>120)buf='';buf+=e.key;bufT=t}
+});
+$('#list').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li){show(P.items[+li.dataset.i]);$('#q').value='';search()}});
+
 
 /* barcode */
 let zx=null,stream=null,scanning=false;

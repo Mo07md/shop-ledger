@@ -291,16 +291,17 @@ details.more summary{margin-top:12px;cursor:pointer;font-weight:500;min-height:3
 {
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const DEF={markup:35,commission:10,cur:'ل.'};
+const DEF={markup:35,commission:10,cur:'ل.س'};
 const S={items:{},events:{},settings:{...DEF}};
 const LK='shop-ledger-v1';
 let db=null,mode='wait',draft={},q1='',q2='',period='month',histN=40,tab='stock';
 try{draft=JSON.parse(localStorage.getItem(LK+'-draft')||'{}')||{}}catch(e){draft={}}
 
 const num=v=>{const s=String(v??'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[,،\s]/g,'').replace('٫','.');if(s==='')return NaN;const n=Number(s);return isFinite(n)?n:NaN};
-const R=n=>Math.round(n||0);
-const fmt=n=>R(n).toLocaleString('en-US')+' '+(S.settings.cur||'');
-const nf=n=>R(n).toLocaleString('en-US');
+const R=n=>Math.round((+n||0)*100)/100;
+const curL=()=>{const c=S.settings.cur;return !c||c==='ل.'?'ل.س':c};
+const nf=n=>R(n).toLocaleString('en-US',{maximumFractionDigits:2});
+const fmt=n=>nf(n)+' '+curL();
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const day=t=>new Date(t).toLocaleDateString('ar',{weekday:'long',day:'numeric',month:'long'});
 const tm=t=>new Date(t).toLocaleTimeString('ar',{hour:'numeric',minute:'2-digit'});
@@ -447,7 +448,7 @@ function renderStock(its){
   $('#items').innerHTML=list.length?list.map(i=>{
     const low=(+i.qty||0)<=2;
     return `<li data-id="${esc(i.id)}" class="${low?'low':''}">
-      <div class="nm"><b>${esc(i.name)}${low?`<span class="tag">${(+i.qty||0)?'قرب يخلص':'خلص'}</span>`:''}</b><small>${esc(fmt(i.price))}${i.barcode?' · '+esc(i.barcode):''}</small></div>
+      <div class="nm"><b>${esc(i.name)}${low?`<span class="tag">${(+i.qty||0)?'قرب يخلص':'خلص'}</span>`:''}</b><small>${esc(fmt(i.price))} (بالقديم ${esc(nf((+i.price||0)*100))})${i.barcode?' · '+esc(i.barcode):''}</small></div>
       <div class="qt"><b>${esc(nf(i.qty))}</b><small>عندهم</small></div>
       <div class="acts"><button class="sm" data-a="add">+ كمية</button><button class="sm ghost" data-a="edit">تعديل</button></div></li>`}).join('')
     :`<li class="empty" style="display:block">${its.length?'ما في نتيجة':'لسا ما سجلت ولا غرض. اضغط «غرض جديد» وابدأ.'}</li>`;
@@ -521,14 +522,14 @@ function renderAccount(all){
 }
 function renderSettings(){
   if(document.activeElement&&$('#settings').contains(document.activeElement))return exUpdate();
-  $('#sMk').value=S.settings.markup;$('#sCm').value=S.settings.commission;$('#sCur').value=S.settings.cur;
+  $('#sMk').value=S.settings.markup;$('#sCm').value=S.settings.commission;$('#sCur').value=curL();
   exUpdate();
 }
 function exUpdate(){
   const m=num($('#sMk').value),c=num($('#sCm').value);
   if(isNaN(m)||isNaN(c)){$('#ex').textContent='';return}
-  const p=10000,pr=p*m/(100+m),cm=pr*c/100,cur=$('#sCur').value||'';
-  const f=n=>R(n).toLocaleString('en-US')+' '+cur;
+  const p=20,pr=p*m/(100+m),cm=pr*c/100,cur=$('#sCur').value||'';
+  const f=n=>nf(n)+' '+(cur==='ل.'?'ل.س':cur);
   $('#ex').textContent=`مثال: غرض انباع بـ ${f(p)} → ربحك التقديري ${f(pr)} → نسبة المحل ${f(cm)} → إلك ${f(p-cm)}`;
 }
 
@@ -609,6 +610,16 @@ $('#diEdit').addEventListener('click',()=>{$('#dInfo').close();openItem(infoId)}
 /* ---------- stock events ---------- */
 $('#newItem').addEventListener('click',()=>openItem());
 $('#q1').addEventListener('input',e=>{q1=e.target.value;renderStock(items())});
+function scanKey(e,cb){
+  if(e.key!=='Enter')return;e.preventDefault();
+  const v=e.target.value.trim();if(!v)return;
+  const hit=Object.entries(S.items).find(([k,x])=>x.barcode===v);
+  if(!hit&&!/^\d+$/.test(v))return;
+  e.target.value='';e.target.dispatchEvent(new Event('input'));handleCodeFor(cb,v);
+}
+$('#q1').addEventListener('keydown',e=>scanKey(e,'stock'));
+$('#q2').addEventListener('keydown',e=>scanKey(e,'count'));
+$('#fBar').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.select()}});
 $('#items').addEventListener('click',e=>{
   const b=e.target.closest('button[data-a]');if(!b)return;
   const id=b.closest('li').dataset.id;
@@ -851,6 +862,7 @@ $('#cam').addEventListener('change',async e=>{
   if(!code)return toast('ما قدرت اقرا الباركود. صوّره أقرب وبضو منيح، أو اكتبه بإيدك.',1);
   handleCode(code);
 });
+function handleCodeFor(cb,code){scanCb=cb;handleCode(code)}
 async function handleCode(code){
   code=String(code).trim();
   const hit=Object.entries(S.items).find(([k,v])=>v.barcode===code);
