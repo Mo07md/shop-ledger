@@ -113,6 +113,8 @@ details.more summary{margin-top:12px;cursor:pointer;font-weight:500;min-height:3
 #scan .bot{position:absolute;bottom:0;inset-inline:0;display:flex;gap:10px;justify-content:center;padding:16px 16px calc(20px + env(safe-area-inset-bottom))}
 #scan .bot button{background:#fff;color:#111;min-width:110px}
 #scan .bot button.pri{background:var(--acc);color:#fff}
+#scan .bot button[aria-pressed=true]{background:#ffd54a;color:#111}
+#scan .bot{gap:10px;flex-wrap:wrap}
 .gh-ok{color:var(--ok);font-weight:500}.gh-bad{color:var(--acc2);font-weight:500}
 .danger{color:var(--acc2)!important;border-color:var(--acc2)!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -280,7 +282,7 @@ details.more summary{margin-top:12px;cursor:pointer;font-weight:500;min-height:3
   <video id="vid" playsinline muted autoplay></video>
   <div class="frame"><div></div></div>
   <div class="top">وجّه الكاميرا على الباركود</div>
-  <div class="bot"><button type="button" class="pri" id="scImg">من صورة</button><button type="button" id="scX">إلغاء</button></div>
+  <div class="bot"><button type="button" class="pri" id="scImg">من صورة</button><button type="button" id="scT" hidden aria-pressed="false">فلاش</button><button type="button" id="scX">إلغاء</button></div>
 </dialog>
 <input type="file" id="cam" accept="image/*" hidden>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -750,6 +752,7 @@ async function openScanner(cb){
   catch(e){$('#scan').close();return toast('ما قدرت افتح الكاميرا. اسمح للمتصفح يستخدمها، أو استخدم «من صورة».',1)}
   if(!$('#scan').open){stopScan();return}
   const v=$('#vid');v.srcObject=stream;try{await v.play()}catch(e){}
+  initTorch();
   scanning=true;loop();
 }
 async function loop(){
@@ -772,6 +775,26 @@ async function loop(){
     await new Promise(z=>setTimeout(z,det?120:180));
   }
 }
+
+/* flash */
+let torchOn=false;
+try{torchOn=localStorage.getItem('scan-torch')==='1'}catch(e){}
+async function setTorch(on){
+  const t=stream&&stream.getVideoTracks()[0];if(!t)return;
+  try{await t.applyConstraints({advanced:[{torch:on}]});torchOn=on}catch(e){torchOn=false}
+  const b=document.querySelector('#scT');b.setAttribute('aria-pressed',torchOn);b.textContent=torchOn?'إطفاء الفلاش':'فلاش';
+  try{localStorage.setItem('scan-torch',torchOn?'1':'0')}catch(e){}
+}
+async function initTorch(){
+  const b=document.querySelector('#scT');b.hidden=true;
+  const t=stream&&stream.getVideoTracks()[0];
+  let caps={};try{caps=t&&t.getCapabilities?t.getCapabilities():{}}catch(e){}
+  if(!caps.torch)return;
+  b.hidden=false;const want=torchOn;torchOn=false;
+  await new Promise(z=>setTimeout(z,250));
+  if(want)setTorch(true);else{b.setAttribute('aria-pressed','false');b.textContent='فلاش'}
+}
+document.querySelector('#scT').addEventListener('click',()=>setTorch(!torchOn));
 function stopScan(){scanning=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}const v=$('#vid');if(v)v.srcObject=null;if($('#scan').open)$('#scan').close()}
 $('#scan').addEventListener('close',()=>{if(scanning||stream)stopScan()});
 $('#scX').addEventListener('click',stopScan);
