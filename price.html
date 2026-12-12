@@ -109,12 +109,12 @@ function loadZX(){return zx||(zx=new Promise((ok,no)=>{if(window.ZXing)return ok
 async function open(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#note').textContent='هالمتصفح ما بيدعم الكاميرا';$('#note').className='note bad';return}
   $('#scan').showModal();
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}})}
+  try{stream=await getCam()}
   catch(e){$('#scan').close();$('#note').textContent='ما قدرت افتح الكاميرا. اسمح للمتصفح يستخدمها.';$('#note').className='note bad';return}
   if(!$('#scan').open)return stop();
   const v=$('#vid');v.srcObject=stream;try{await v.play()}catch(e){}
-  initTorch();
-  scanning=true;loop();
+
+  scanning=true;loop();initTorch();
 }
 async function loop(){
   const v=$('#vid'),c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
@@ -141,22 +141,66 @@ async function loop(){
 }
 
 /* flash */
-let torchOn=false;
+let torchOn=false,torchBusy=false;
 try{torchOn=localStorage.getItem('scan-torch')==='1'}catch(e){}
+const sleep=ms=>new Promise(z=>setTimeout(z,ms));
+const camQ={width:{ideal:1280},height:{ideal:720}};
+async function getCam(){
+  let id=null;try{id=localStorage.getItem('scan-cam')}catch(e){}
+  if(id&&id!=='none'){try{return await navigator.mediaDevices.getUserMedia({audio:false,video:{...camQ,deviceId:{exact:id}}})}catch(e){}}
+  return navigator.mediaDevices.getUserMedia({audio:false,video:{...camQ,facingMode:{ideal:'environment'}}});
+}
+async function hasTorch(t){
+  for(const w of [0,300,700]){
+    await sleep(w);if(!t||t.readyState!=='live')return false;
+    try{const c=t.getCapabilities&&t.getCapabilities();if(c&&c.torch)return true}catch(e){}
+  }
+  try{if(window.ImageCapture){const pc=await new ImageCapture(t).getPhotoCapabilities();if(pc&&pc.fillLightMode&&pc.fillLightMode.includes('flash'))return true}}catch(e){}
+  return false;
+}
+function torchBtn(show){
+  const b=document.querySelector('#scT');b.hidden=!show;b.disabled=false;
+  b.setAttribute('aria-pressed',torchOn);b.textContent=torchOn?'إطفاء الفلاش':'فلاش';
+}
+async function useStream(s){
+  if(stream&&stream!==s)stream.getTracks().forEach(x=>x.stop());
+  stream=s;const v=document.querySelector('#vid');v.srcObject=s;try{await v.play()}catch(e){}
+}
 async function setTorch(on){
   const t=stream&&stream.getVideoTracks()[0];if(!t)return;
-  try{await t.applyConstraints({advanced:[{torch:on}]});torchOn=on}catch(e){torchOn=false}
-  const b=document.querySelector('#scT');b.setAttribute('aria-pressed',torchOn);b.textContent=torchOn?'إطفاء الفلاش':'فلاش';
+  try{await t.applyConstraints({advanced:[{torch:on}]});torchOn=on;torchBtn(true)}
+  catch(e){torchOn=false;const b=document.querySelector('#scT');b.textContent='الفلاش مش مدعوم';b.disabled=true}
   try{localStorage.setItem('scan-torch',torchOn?'1':'0')}catch(e){}
 }
 async function initTorch(){
-  const b=document.querySelector('#scT');b.hidden=true;
-  const t=stream&&stream.getVideoTracks()[0];
-  let caps={};try{caps=t&&t.getCapabilities?t.getCapabilities():{}}catch(e){}
-  if(!caps.torch)return;
-  b.hidden=false;const want=torchOn;torchOn=false;
-  await new Promise(z=>setTimeout(z,250));
-  if(want)setTorch(true);else{b.setAttribute('aria-pressed','false');b.textContent='فلاش'}
+  if(torchBusy)return;torchBusy=true;
+  try{
+    torchBtn(false);
+    const t=stream&&stream.getVideoTracks()[0];if(!t)return;
+    if(await hasTorch(t)){torchBtn(true);if(torchOn)setTorch(true);return}
+    let saved=null;try{saved=localStorage.getItem('scan-cam')}catch(e){}
+    if(saved)return;
+    /* دوّر على كاميرا خلفية فيها فلاش، مرة وحدة بس */
+    const cur=t.getSettings?t.getSettings().deviceId:'';
+    const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId&&d.deviceId!==cur&&!/front|user|selfie|facetime/i.test(d.label));
+    for(const d of devs){
+      if(!scanning)return;
+      stream.getTracks().forEach(x=>x.stop());
+      let s=null;try{s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...camQ,deviceId:{exact:d.deviceId}}})}catch(e){}
+      if(!s)continue;
+      if(!scanning){s.getTracks().forEach(x=>x.stop());return}
+      await useStream(s);
+      if(await hasTorch(s.getVideoTracks()[0])){
+        try{localStorage.setItem('scan-cam',d.deviceId)}catch(e){}
+        torchBtn(true);if(torchOn)setTorch(true);return;
+      }
+    }
+    try{localStorage.setItem('scan-cam','none')}catch(e){}
+    if(!scanning)return;
+    let s=null;try{s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...camQ,deviceId:{exact:cur}}})}catch(e){}
+    if(!s)try{s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...camQ,facingMode:{ideal:'environment'}}})}catch(e){}
+    if(s&&scanning)await useStream(s);else if(s)s.getTracks().forEach(x=>x.stop());
+  }finally{torchBusy=false}
 }
 document.querySelector('#scT').addEventListener('click',()=>setTorch(!torchOn));
 function stop(){scanning=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('#vid').srcObject=null;if($('#scan').open)$('#scan').close()}
